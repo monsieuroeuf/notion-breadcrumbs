@@ -327,8 +327,8 @@
   function navigate(item) {
     if (item.type === "header") {
       close();
-      expandToggle(item.element);
-      item.element.scrollIntoView({ behavior: "smooth", block: "start" });
+      focusToggle(item.element);
+      jumpTo(item.element);
       return;
     }
 
@@ -369,22 +369,60 @@
     }
   }
 
-  // Open a collapsed toggle heading or toggle list. Its triangle is a
+  // A toggle heading or toggle list's own triangle: a
   // [role=button][aria-expanded] whose nearest block is the toggle itself
-  // (nested toggles have their own). Restricted to header/toggle blocks so
+  // (nested toggles have their own). Only header/toggle blocks count, so
   // database controls (Filter etc.), which also use aria-expanded, are
-  // never clicked.
-  function expandToggle(block) {
-    if (!block || !block.matches || !block.matches("[data-block-id]")) return;
+  // never touched.
+  function toggleButton(block) {
+    if (!block || !block.matches || !block.matches("[data-block-id]")) return null;
     const cls = String(block.className);
-    if (!cls.includes("header") && !cls.includes("toggle")) return;
-    const btn = Array.from(
-      block.querySelectorAll('[role="button"][aria-expanded]')
-    ).find(function (b) {
-      return b.closest("[data-block-id]") === block;
+    if (!cls.includes("header") && !cls.includes("toggle")) return null;
+    return (
+      Array.from(block.querySelectorAll('[role="button"][aria-expanded]')).find(
+        function (b) {
+          return b.closest("[data-block-id]") === block;
+        }
+      ) || null
+    );
+  }
+
+  // The block (or the page) a block sits in. Each block is wrapped in a few
+  // layout divs, so parentElement alone doesn't identify siblings.
+  function parentBlock(block) {
+    return block.parentElement
+      ? block.parentElement.closest("[data-block-id], .notion-page-content")
+      : null;
+  }
+
+  // Accordion behaviour: collapse the open toggles that share the target's
+  // parent, then open the target. Siblings are closed first so the target's
+  // final position is known before jumpTo scrolls.
+  function focusToggle(block) {
+    const own = toggleButton(block);
+    if (!own) return;
+    const parent = parentBlock(block);
+    if (parent) {
+      parent.querySelectorAll("[data-block-id]").forEach(function (b) {
+        if (b === block || parentBlock(b) !== parent) return;
+        const btn = toggleButton(b);
+        if (btn && btn.getAttribute("aria-expanded") === "true") btn.click();
+      });
+    }
+    if (own.getAttribute("aria-expanded") === "false") own.click();
+  }
+
+  // Put the block at the top of Notion's scroller with no animation. Notion
+  // re-renders toggles asynchronously, so repeat once layout has settled.
+  function jumpTo(el) {
+    const go = function () {
+      if (el.isConnected) el.scrollIntoView({ behavior: "instant", block: "start" });
+    };
+    go();
+    requestAnimationFrame(function () {
+      go();
+      setTimeout(go, 100);
     });
-    if (!btn || btn.getAttribute("aria-expanded") !== "false") return;
-    btn.click();
   }
 
   // ── Overlay ──────────────────────────────────────────────────────────

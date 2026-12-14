@@ -13,7 +13,8 @@ This is a fork of [felixbrock/notion-breadcrumbs](https://github.com/felixbrock/
 - **Clean database row titles.** Rows show just the page name instead of every column's text run together.
 - **Works on Notion's newer domains.** It runs on `app.notion.com` and `app.notion.so` as well as `www.notion.so`, and database rows open correctly on `app.notion.com`, where upstream's links lead to a 404.
 - **Callouts and toggle lists under "On this page".** They are listed alongside headings, and text and list blocks nested inside toggle headings are left out.
-- **Jumping to a collapsed toggle opens it.** Toggle headings and toggle lists expand when you navigate to them.
+- **Toggles behave like an accordion.** Jumping to a toggle heading or toggle list opens it and closes the other open toggles beside it.
+- **Instant jumps.** Headings snap to the top of the window instead of smooth-scrolling somewhere into view.
 - **Fuzzy filtering.** The letters you type only need to appear in order, not side by side, so `44` matches "4.4 Website" and "2.4.4 Concise".
 - **Keystrokes stay in the navigator.** While it's open, Notion doesn't receive any key presses, so you can't accidentally edit the page.
 - **The overlay closes after you navigate** instead of reopening on the destination page. Press F1 again to keep going.
