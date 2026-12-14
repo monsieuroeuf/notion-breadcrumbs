@@ -12,7 +12,12 @@ This is a fork of [felixbrock/notion-breadcrumbs](https://github.com/felixbrock/
 - **More link types under Subpages.** Upstream only lists child pages. This fork also lists full-page and inline databases, "link to page" aliases and inline @-mentions of pages.
 - **Clean database row titles.** Rows show just the page name instead of every column's text run together.
 - **Works on Notion's newer domains.** It runs on `app.notion.com` and `app.notion.so` as well as `www.notion.so`, and database rows open correctly on `app.notion.com`, where upstream's links lead to a 404.
+- **Callouts and toggle lists under "On this page".** They are listed alongside headings, and text and list blocks nested inside toggle headings are left out.
+- **Jumping to a collapsed toggle opens it.** Toggle headings and toggle lists expand when you navigate to them.
+- **Fuzzy filtering.** The letters you type only need to appear in order, not side by side, so `44` matches "4.4 Website" and "2.4.4 Concise".
+- **Keystrokes stay in the navigator.** While it's open, Notion doesn't receive any key presses, so you can't accidentally edit the page.
 - **The overlay closes after you navigate** instead of reopening on the destination page. Press F1 again to keep going.
+- **Has an icon** on the extensions page and in browser menus (PNGs in `icons/`, drawn from `icons/icon.svg`).
 
 ## Demo
 
@@ -23,9 +28,9 @@ This is a fork of [felixbrock/notion-breadcrumbs](https://github.com/felixbrock/
 ## Features
 
 - **Parent pages** — navigate up the page hierarchy
-- **On this page** — jump to any heading in the current document
+- **On this page** — jump to any heading or callout in the current document
 - **Subpages** — navigate into child pages, databases, aliases and @-mentioned pages
-- **Search/filter** — type to instantly filter the list
+- **Search/filter** — type to instantly filter the list (fuzzy: `44` matches "4.4")
 - **Focused overlay** — closes after navigation so it never lingers on the next page
 - **Dark mode** — automatically matches Notion's theme
 
@@ -145,14 +150,14 @@ Press **F1** on any Notion page to open the navigator.
 | `Tab` / `Shift+Tab`   | Move selection down / up (alternative) |
 | `Esc`                 | Close the navigator                    |
 
-Start typing to filter the list. The search bar is focused automatically when the navigator opens.
+Start typing to filter the list. Matching is fuzzy: the typed characters must appear in the title in order but needn't be adjacent, and spaces are ignored. The search bar is focused automatically when the navigator opens.
 
 ### Sections
 
 The navigator shows up to three sections depending on what's available on the current page:
 
 - **Parent pages** — ancestors in the page hierarchy (the breadcrumb trail). Use `←` or `Enter` to go up.
-- **On this page** — headings (H1, H2, H3) in the current document. Selecting one scrolls to it. Indentation reflects the heading level.
+- **On this page** — headings (H1, H2, H3, including toggle headings) and callouts in the current document. Selecting one scrolls to it. Indentation reflects the heading level; callouts sit under the heading they follow. Text and list blocks, including ones nested in toggle headings, aren't listed.
 - **Subpages** — child pages, databases (full-page and inline), aliases and @-mentions (links to other pages) on the current page. Use `→` or `Enter` to go in.
 
 When you navigate to a parent or subpage, the navigator closes immediately. Press **F1** again on the destination page to continue navigating.

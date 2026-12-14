@@ -7,7 +7,30 @@
   let sectionRanges = []; // [{start, end, label}, ...]
   let rawSections = []; // scraped data before filtering
 
-  document.addEventListener("keydown", onKeyDown, true);
+  // Listen on window in the capture phase so we run before Notion's own
+  // handlers (which may also sit on document/window). While the overlay is
+  // open, every key event is swallowed so Notion never sees it.
+  window.addEventListener("keydown", onKeyDown, true);
+  window.addEventListener("keypress", swallowKey, true);
+  window.addEventListener("keyup", swallowKey, true);
+  document.addEventListener("focusin", keepFocus, true);
+
+  function searchInput() {
+    return overlay ? overlay.querySelector(".nbn-search") : null;
+  }
+
+  // If Notion pulls focus back into its editor while the overlay is open,
+  // typed characters would land in the page. Pull focus back to the search box.
+  function keepFocus(e) {
+    if (overlay && !overlay.contains(e.target)) {
+      var input = searchInput();
+      if (input) input.focus();
+    }
+  }
+
+  function swallowKey(e) {
+    if (overlay) e.stopImmediatePropagation();
+  }
 
   function getBreadcrumbText() {
     var bc = document.querySelector(".shadow-cursor-breadcrumb");
@@ -24,6 +47,12 @@
     }
 
     if (!overlay) return;
+
+    // Keep Notion from seeing any keystroke while the overlay is open. The
+    // default action still runs, so text still goes into the search box.
+    e.stopImmediatePropagation();
+    var input = searchInput();
+    if (input && document.activeElement !== input) input.focus();
 
     if (e.key === "Escape") {
       e.preventDefault();
@@ -120,46 +149,60 @@
 
     const items = [];
 
-    // Notion renders headings as h1/h2/h3 inside header blocks, or
-    // uses classes like notion-header-block, notion-sub_header-block, etc.
-    const headings = content.querySelectorAll(
-      "h1, h2, h3, h4, " +
-        '[class*="header-block"] [contenteditable], ' +
-        '[class*="header_block"] [contenteditable], ' +
-        '[data-block-id] h1, [data-block-id] h2, [data-block-id] h3'
+    // Collect text leaves, then keep only those whose own block (the nearest
+    // [data-block-id] ancestor) is a heading, a callout or a toggle list.
+    // Toggle headings, toggle lists and callouts render their child blocks
+    // inside themselves, so matching
+    // on "anything inside a header block" would also pick up the plain text
+    // and list items nested under them.
+    const leaves = content.querySelectorAll(
+      "h1, h2, h3, h4, [contenteditable], [data-content-editable-leaf]"
     );
 
-    const seen = new Set();
-    for (const h of headings) {
-      const title = h.textContent.trim();
-      if (!title || seen.has(title)) continue;
-      seen.add(title);
+    const seenBlocks = new Set();
+    const seenTitles = new Set();
+    let lastHeadingLevel = 0;
+    for (const leaf of leaves) {
+      const block = leaf.closest("[data-block-id]");
+      if (block && seenBlocks.has(block)) continue;
 
-      // Determine heading level.
-      let level = 1;
-      const tag = h.tagName;
-      if (tag === "H2") level = 1;
-      else if (tag === "H3") level = 2;
-      else if (tag === "H4") level = 3;
-      else {
-        // Check parent block class for level hints.
-        const block = h.closest('[class*="header"]');
-        if (block) {
-          const cls = block.className;
-          if (cls.includes("sub_sub_header") || cls.includes("sub-sub-header"))
-            level = 3;
-          else if (cls.includes("sub_header") || cls.includes("sub-header"))
-            level = 2;
-          else level = 1;
-        }
+      const cls = block ? String(block.className) : "";
+      let kind;
+      if (!block || cls.includes("header")) kind = "heading";
+      else if (cls.includes("callout")) kind = "callout";
+      else if (cls.includes("toggle")) kind = "toggle";
+      else continue; // plain text, lists, quotes, etc.
+
+      const title = leaf.textContent.trim();
+      if (!title) continue;
+      if (block) seenBlocks.add(block);
+      if (seenTitles.has(kind + title)) continue;
+      seenTitles.add(kind + title);
+
+      let level;
+      if (kind === "heading") {
+        level = headingLevel(leaf, cls);
+        lastHeadingLevel = level;
+      } else {
+        // Indent callouts and toggle lists one step under the heading they follow.
+        level = lastHeadingLevel + 1;
       }
 
-      // Find the block element to scroll to (the data-block-id parent).
-      const block = h.closest("[data-block-id]") || h;
-      items.push({ type: "header", title, level, element: block });
+      items.push({ type: "header", kind: kind === "heading" ? undefined : kind, title, level, element: block || leaf });
     }
 
     return items;
+  }
+
+  function headingLevel(leaf, blockClass) {
+    const h = leaf.closest("h1, h2, h3, h4");
+    const tag = h ? h.tagName : "";
+    if (tag === "H2") return 1;
+    if (tag === "H3") return 2;
+    if (tag === "H4") return 3;
+    if (blockClass.includes("sub_sub_header") || blockClass.includes("sub-sub-header")) return 3;
+    if (blockClass.includes("sub_header") || blockClass.includes("sub-header")) return 2;
+    return 1;
   }
 
   function scrapeSubpages() {
@@ -284,6 +327,7 @@
   function navigate(item) {
     if (item.type === "header") {
       close();
+      expandToggle(item.element);
       item.element.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
@@ -323,6 +367,24 @@
       el.dispatchEvent(new MouseEvent("mouseup", opts));
       el.dispatchEvent(new MouseEvent("click", opts));
     }
+  }
+
+  // Open a collapsed toggle heading or toggle list. Its triangle is a
+  // [role=button][aria-expanded] whose nearest block is the toggle itself
+  // (nested toggles have their own). Restricted to header/toggle blocks so
+  // database controls (Filter etc.), which also use aria-expanded, are
+  // never clicked.
+  function expandToggle(block) {
+    if (!block || !block.matches || !block.matches("[data-block-id]")) return;
+    const cls = String(block.className);
+    if (!cls.includes("header") && !cls.includes("toggle")) return;
+    const btn = Array.from(
+      block.querySelectorAll('[role="button"][aria-expanded]')
+    ).find(function (b) {
+      return b.closest("[data-block-id]") === block;
+    });
+    if (!btn || btn.getAttribute("aria-expanded") !== "false") return;
+    btn.click();
   }
 
   // ── Overlay ──────────────────────────────────────────────────────────
@@ -382,7 +444,9 @@
     allItems = [];
     sectionRanges = [];
 
-    var lowerFilter = filter.toLowerCase();
+    // Fuzzy: filter characters must appear in order, not necessarily adjacent
+    // (whitespace in the filter is ignored), so "44" matches "4.4 Website".
+    var lowerFilter = filter.toLowerCase().replace(/\s+/g, "");
     var html = "";
     var globalIdx = 0;
     var firstParentEnd = -1;
@@ -391,7 +455,7 @@
       var section = rawSections[s];
       var filtered = lowerFilter
         ? section.items.filter(function (it) {
-            return it.title.toLowerCase().includes(lowerFilter);
+            return fuzzyMatch(it.title.toLowerCase(), lowerFilter);
           })
         : section.items;
 
@@ -447,6 +511,14 @@
 
     updateSelection();
     scrollSelectedIntoView();
+  }
+
+  function fuzzyMatch(text, pattern) {
+    var j = 0;
+    for (var i = 0; i < text.length && j < pattern.length; i++) {
+      if (text[i] === pattern[j]) j++;
+    }
+    return j === pattern.length;
   }
 
   function close() {
@@ -514,6 +586,8 @@
 
   function itemIcon(item) {
     if (item.type === "parent") return "&#8592;";   // ←
+    if (item.kind === "callout") return "&#9432;";  // ⓘ
+    if (item.kind === "toggle") return "&#9656;";   // ▸
     if (item.type === "header") return "&#167;";    // §
     if (item.type === "subpage" || item.kind) {
       if (item.kind === "database") return "&#9638;"; // ▦

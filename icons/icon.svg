@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#37352F"/>
+  <!-- tree connectors: parent > child > grandchild -->
+  <path d="M34 42 V64 H52 M60 72 V90 H78" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="22" y="22" width="24" height="24" rx="6" fill="#FFFFFF" fill-opacity="0.9"/>
+  <rect x="48" y="52" width="24" height="24" rx="6" fill="#FFFFFF" fill-opacity="0.9"/>
+  <rect x="76" y="78" width="30" height="30" rx="8" fill="#2383E2"/>
+</svg>

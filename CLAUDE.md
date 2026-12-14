@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-A Manifest V3 browser extension (Chrome/Brave/Edge, Safari via `xcrun safari-web-extension-converter`) that opens a keyboard-driven command palette on Notion pages for jumping to parent pages, headings, and subpages. There is no build step, package manager, linter, or test suite: the three files (`manifest.json`, `content.js`, `styles.css`) are loaded as-is.
+A Manifest V3 browser extension (Chrome/Brave/Edge, Safari via `xcrun safari-web-extension-converter`) that opens a keyboard-driven command palette on Notion pages for jumping to parent pages, headings, and subpages. There is no build step, package manager, linter, or test suite: the three files (`manifest.json`, `content.js`, `styles.css`) are loaded as-is. Icons live in `icons/`: `icon.svg` is the source; regenerate the PNGs with `for s in 16 32 48 128; do rsvg-convert -w $s -h $s icons/icon.svg -o icons/icon-$s.png; done`.
 
 ## Development workflow
 
@@ -17,9 +17,9 @@ A Manifest V3 browser extension (Chrome/Brave/Edge, Safari via `xcrun safari-web
 
 Everything lives in one IIFE with module-level state (`overlay`, `selectedIndex`, `allItems`, `sectionRanges`, `rawSections`). Flow:
 
-1. A capture-phase `keydown` listener (`onKeyDown`) toggles the overlay and, while open, handles all navigation keys. It uses `stopPropagation` so Notion doesn't see the keys. Left/Right arrows only intercept when the selected item is a parent/subpage respectively; otherwise they pass through to the search input.
+1. A capture-phase `keydown` listener on `window` (`onKeyDown`) toggles the overlay and, while open, handles all navigation keys. While open it calls `stopImmediatePropagation` on every `keydown`/`keypress`/`keyup` (default actions still run, so typing reaches the search box) and a `focusin` guard (`keepFocus`) pulls focus back to the search box if Notion grabs it, so keystrokes can't edit the page. Left/Right arrows only intercept when the selected item is a parent/subpage respectively; otherwise they pass through to the search input.
 2. `open()` scrapes Notion's DOM into three sections (`scrapeParentPages`, `scrapeHeaders`, `scrapeSubpages`), stores them in `rawSections`, and builds the overlay (`#nbn-overlay`, all classes prefixed `nbn-`).
-3. `renderList(filter)` rebuilds the flat `allItems` list from `rawSections` on every keystroke and recomputes `sectionRanges` (used by PageUp/PageDown). With no filter, the default selection is the last parent (the closest ancestor).
+3. `renderList(filter)` filters with `fuzzyMatch` (in-order subsequence, whitespace in the filter ignored) and rebuilds the flat `allItems` list from `rawSections` on every keystroke and recomputes `sectionRanges` (used by PageUp/PageDown). With no filter, the default selection is the last parent (the closest ancestor).
 4. `navigate(item)` always closes the overlay first, then: headers → `scrollIntoView`; `<a>` elements → `.click()` (lets Notion's SPA router handle it); items with only an `href` → `window.location.href` (full reload; used for database rows, where the href is built from `data-block-id`); fallback → synthetic mouse events.
 
 ### Notion DOM coupling
@@ -31,7 +31,8 @@ The scrapers depend on Notion's undocumented DOM, which is the most likely thing
 - Subpages section: `.notion-page-block` (subpages), `.notion-collection_view_page-block` (full-page databases), `.notion-collection_view-block` (inline databases), `.notion-alias-block` (aliases), `a.notion-page-mention-token` (inline @-mentions of pages, shown as aliases; ones inside `.notion-collection_view-block` are skipped as row data), skipping any whose class contains "header". Aliases never use the block-ID URL fallback, since that would point at the alias itself.
 - Database rows (`.notion-page-block.notion-collection-item`): the title comes from `collectionItemTitle` (`[data-content-editable-leaf]` in list/board views, else the `.notion-table-view-cell` holding `.notion-record-icon` in table views). Only a link wrapping the title is used; other row links belong to properties, so table rows navigate via the block-ID URL. That URL is `/p/<id>` when the current path starts with `/p/` (app.notion.com, where bare `/<id>` 404s) and `/<id>` otherwise.
 - Inline databases with "hide title" on have no title element, so `inlineDbTitle` returns "" and they are skipped.
-- Headings: `h1`–`h4` plus `[class*="header-block"]` selectors. Note the level mapping in `scrapeHeaders` is offset (`H2`→1, `H3`→2, `H4`→3, other elements fall back to class-name hints).
+- Headings, callouts and toggle lists ("On this page"): `scrapeHeaders` walks text leaves (`h1`–`h4`, `[contenteditable]`, `[data-content-editable-leaf]`) and keeps a leaf only if its nearest `[data-block-id]` ancestor has "header" (headings, toggle headings), "callout" or "toggle" (toggle lists) in its class, one item per block. This nearest-block check matters: toggle headings and callouts render their children inside themselves, so a descendant selector would list every nested paragraph and list item. Heading levels are offset (`H2`→1, `H3`→2, `H4`→3, else class-name hints, see `headingLevel`); callouts and toggle lists get `kind: "callout"`/`"toggle"` and sit one level under the preceding heading.
+- Expanding toggles: `expandToggle` (called by `navigate` for header items) clicks the block's own `[role="button"][aria-expanded="false"]` triangle (label "Open"/"Close"). It only acts on header/toggle blocks because database controls such as Filter also carry `aria-expanded`. A plain `.click()` is enough; Notion doesn't need synthetic pointer events here.
 
 ## Gotchas
 
